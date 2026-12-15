@@ -134,6 +134,14 @@ class AttendForm extends Form
         return $members;
     }
 
+    /** A visitor without an account may only sign up when the event allows it. */
+    private function allowsExternalAttendee(EventPage $event): bool
+    {
+        return self::config()->get('allow_external_attendees')
+            && $event->AllowExternalAttendees
+            && !Security::getCurrentUser();
+    }
+
     private function createAttendableDatesField($dates)
     {
         // op event een of meerdere opties beschikbaar
@@ -332,15 +340,22 @@ class AttendForm extends Form
             return $controller->redirectBack();
         }
 
-        // get the dates
-        $attendableDates = EventDateTime::get()->filter(['ID' => $data['AttendableDates']]);
-
-        $attendeeIds = [];
-        if (isset($data['Attendee'])) {
-            $attendeeIds[] = $data['Attendee'];
-        } elseif (isset($data['Attendees'])) {
-            $attendeeIds = $data['Attendees'];
+        // Never trust the posted ids: only upcoming dates of this event that still have a place.
+        $attendableDates = $controller->getUpcomingDates()
+            ->filter(['ID' => $data['AttendableDates']])
+            ->filterByCallback(fn ($date) => $date->getPlacesAvailable());
+        if (!$attendableDates->count()) {
+            $form->sessionMessage(
+                _t(__CLASS__ . '.DateNotAvailable', 'Deze datum is niet (meer) beschikbaar')
+            );
+            return $controller->redirectBack();
         }
+
+        // Only members the current user may sign up: themselves, plus whoever updateMembers() adds.
+        $attendeeIds = array_intersect(
+            $this->getMembers()->column('ID'),
+            array_map('intval', (array)($data['Attendee'] ?? $data['Attendees'] ?? []))
+        );
 
         $attendees = [];
         foreach ($attendableDates as $date) {
@@ -356,7 +371,7 @@ class AttendForm extends Form
         }
 
         // if external user
-        if (isset($data['Name'])) {
+        if (isset($data['Name']) && $this->allowsExternalAttendee($event)) {
             foreach ($attendableDates as $date) {
                 $status = $date->AutoExternalAttendeesSkipWaitingList() ? 'Confirmed' : 'WaitingList';
                 $attendee = [
@@ -364,12 +379,19 @@ class AttendForm extends Form
                     'EventDateID' => $date->ID,
                     'Name' => $data['Name'],
                     'Email' => $data['Email'],
-                    'Phone' => $data['Phone'],
-                    'Organisation' => $data['Organisation'],
+                    'Phone' => $data['Phone'] ?? '',
+                    'Organisation' => $data['Organisation'] ?? '',
                 ];
                 $this->extend('updateExternalAttendeeData', $attendee, $data, $date);
                 $attendees[] = $attendee;
             }
+        }
+
+        if (!$attendees) {
+            $form->sessionMessage(
+                _t(__CLASS__ . '.NotAllowed', 'U kunt zich hier alleen aanmelden als u bent ingelogd')
+            );
+            return $controller->redirectBack();
         }
 
         foreach ($attendees as $attendee) {

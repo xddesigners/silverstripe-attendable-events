@@ -45,7 +45,8 @@ class EventPageExtension extends Extension
     public function updateCMSFields(FieldList $fields)
     {
 
-        $fields->removeByName(['DateTimes']);
+        // AttendFields: drop the scaffolded tab, the grid is added to the AttendForm tab below.
+        $fields->removeByName(['DateTimes', 'AttendFields']);
 
         $config = new GridFieldConfig_EventDateTimes();
 

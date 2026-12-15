@@ -19,6 +19,7 @@ use SilverStripe\Forms\NumericField;
 use SilverStripe\Core\Extension;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Security;
+use SilverStripe\Security\SecurityToken;
 use SilverStripe\SiteConfig\SiteConfig;
 use XD\AttendableEvents\GridField\GridFieldEventAttendanceDetailForm_ItemRequest;
 use XD\AttendableEvents\Model\EventHost;
@@ -234,12 +235,12 @@ class EventDateTimeExtension extends Extension
 
     public function getUnattendLink($memberId = null)
     {
-        return Controller::join_links(array_filter([
+        return SecurityToken::inst()->addToUrl(Controller::join_links(array_filter([
             $this->owner->Event()->Link(),
             'unattend',
             $this->owner->ID,
             $memberId
-        ]));
+        ])));
         // return $this->owner->Event()->Link("unattend/{$this->owner->ID}");
     }
 
