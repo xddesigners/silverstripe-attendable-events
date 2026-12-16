@@ -17,6 +17,7 @@ use SilverStripe\Forms\NumericField;
 use SilverStripe\ORM\DataExtension;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Security;
+use SilverStripe\Security\SecurityToken;
 use XD\AttendableEvents\Model\EventAttendance;
 use XD\AttendableEvents\Model\EventLocation;
 use XD\AttendableEvents\GridField\GridFieldConfig_EventAttendees;
@@ -166,12 +167,12 @@ class EventDateTimeExtension extends DataExtension
 
     public function getUnattendLink($memberId = null)
     {
-        return Controller::join_links(array_filter([
+        return SecurityToken::inst()->addToUrl(Controller::join_links(array_filter([
             $this->owner->Event()->Link(),
             'unattend',
             $this->owner->ID,
             $memberId
-        ]));
+        ])));
     }
 
     public function AutoAttendeeLimit()
