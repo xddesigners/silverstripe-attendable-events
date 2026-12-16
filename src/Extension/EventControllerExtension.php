@@ -4,14 +4,9 @@ namespace XD\AttendableEvents\Extension;
 
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Extension;
-use SilverStripe\ORM\ManyManyList;
-use SilverStripe\Security\Member;
-use SilverStripe\Security\Permission;
 use SilverStripe\Security\Security;
+use SilverStripe\Security\SecurityToken;
 use XD\AttendableEvents\Forms\AttendForm;
-use XD\AttendableEvents\Model\EventAttendance;
-use XD\Events\Model\EventDateTime;
-use XD\Events\Model\EventPage;
 
 class EventControllerExtension extends Extension
 {
@@ -30,39 +25,37 @@ class EventControllerExtension extends Extension
         return new AttendForm($this->owner);
     }
 
+    /**
+     * unattend/<date id>/<member id>: sign off yourself, or a member you may sign up (see
+     * AttendForm::getMembers()). The link carries a security token, see getUnattendLink().
+     */
     public function unattend(HTTPRequest $request)
     {
         $controller = $this->owner;
-
-        /** @var EventPage $event */
-        $event = $controller->data();
-
-        /** @var ManyManyList $list */
-        // $list = $event->Attendees();
-
-        if (!($dateTime = EventDateTime::get_by_id($request->param('ID'))) || !$dateTime->exists()) {
-            return $controller->redirectBack();
-        }
 
         if (!($member = Security::getCurrentUser()) || !$member->exists()) {
             return Security::permissionFailure($this->owner, 'U moet ingelogd zijn om uzelf af te melden voor dit event');
         }
 
-        $memberId = $member->ID;
-        if ($request->param('OtherID')) {
-            $memberId = $request->param('OtherID');
+        if (!SecurityToken::inst()->checkRequest($request)) {
+            return $controller->httpError(400, 'Deze link is verlopen. Ga terug, vernieuw de pagina en probeer het opnieuw.');
         }
 
-        $attendees = $dateTime->Attendees()->filter([
-            'MemberID' => $memberId
-        ]);
+        // updateMembers() may replace the list, so always allow the current user as well.
+        $allowedIds = array_merge([$member->ID], $controller->AttendForm()->getMembers()->column('ID'));
+        $memberId = (int)($request->param('OtherID') ?: $member->ID);
+        if (!in_array($memberId, array_map('intval', $allowedIds), true)) {
+            return $controller->httpError(403, 'U kunt deze deelnemer niet afmelden.');
+        }
 
-        $attendees->removeAll();
+        $dateTime = $controller->DateTimes()->byID((int)$request->param('ID'));
+        if ($dateTime) {
+            // Delete the sign-up itself; removing it from the list would leave the personal data behind.
+            foreach ($dateTime->Attendees()->filter('MemberID', $memberId) as $attendance) {
+                $attendance->delete();
+            }
+        }
 
-        // add form message ?
-        // migrate to form action ? 
-        // how to put a form action in a checkbox option
-
-        $controller->redirectBack();
+        return $controller->redirectBack();
     }
 }
